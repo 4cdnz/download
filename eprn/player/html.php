@@ -7,38 +7,15 @@ require_once '../admin/include/functions_base.php';
 
 header('Content-Type: text/html; charset=utf-8');
 
-if ($_REQUEST['embed']=='true')
+if ($_REQUEST['embed'] == 'true')
 {
-	$player_data=@unserialize(file_get_contents("$config[project_path]/admin/data/player/embed/config.dat"));
-	if ($_REQUEST['referer']!='')
+	$player_data = @unserialize(file_get_contents("$config[project_path]/admin/data/player/embed/config.dat"));
+	if (!empty($_REQUEST['profile_id']))
 	{
-		$parsed_url=parse_url($_REQUEST['referer']);
-		if ($parsed_url['host'])
+		$embed_folder = trim($_REQUEST['profile_id']);
+		if (is_file("$config[project_path]/admin/data/player/embed/$embed_folder/config.dat"))
 		{
-			$embed_folders=get_contents_from_dir("$config[project_path]/admin/data/player/embed",2);
-			foreach ($embed_folders as $embed_folder)
-			{
-				if (is_file("$config[project_path]/admin/data/player/embed/$embed_folder/config.dat"))
-				{
-					$embed_profile=@unserialize(file_get_contents("$config[project_path]/admin/data/player/embed/$embed_folder/config.dat"));
-					$embed_profile_domains=array_map('trim',explode(',',$embed_profile['embed_profile_domains']));
-					foreach ($embed_profile_domains as $embed_profile_domain)
-					{
-						if (strpos($parsed_url['host'], $embed_profile_domain) === strlen($parsed_url['host']) - strlen($embed_profile_domain))
-						{
-							$player_data = $embed_profile;
-							break 2;
-						} elseif (strpos($embed_profile_domain, '*') !== false)
-						{
-							if (preg_match('|' . str_replace('\*', '\w*', preg_quote($embed_profile_domain, "/")) . '|iu', $parsed_url['host']))
-							{
-								$player_data = $embed_profile;
-								break 2;
-							}
-						}
-					}
-				}
-			}
+			$player_data = @unserialize(file_get_contents("$config[project_path]/admin/data/player/embed/$embed_folder/config.dat"));
 		}
 	}
 } else {

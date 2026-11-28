@@ -144,6 +144,9 @@ if (is_file("$config[project_path]/admin/data/system/runtime_params.dat") && fil
 	}
 }
 
+$random_version = md5($config['project_version'] . $config['installation_id'] . @filemtime("$config[project_path]/player/kt_player.js"));
+$config['project_version'] = hexdec($random_version[0]) . '.' . hexdec($random_version[1]) . '.' . hexdec($random_version[2]);
+
 $page_id='system_iframe_embed';
 $block_id='video_view';
 $object_id='video_view_system_iframe_embed';
@@ -168,7 +171,17 @@ if (function_exists($pre_process_function))
 
 $hash_function="{$block_id}GetHash";
 $block_hash=$hash_function($config_params);
-if (in_array($block_hash,array('nocache','runtime_nocache'))) {$is_no_cache=1;} else {$is_no_cache=0;}
+if (in_array($block_hash, ['nocache', 'runtime_nocache']))
+{
+	$is_no_cache = 1;
+} elseif (substr($block_hash, 0, 16) == 'runtime_nocache:')
+{
+	$is_no_cache = 1;
+	$block_hash = substr($block_hash, 16);
+} else
+{
+	$is_no_cache = 0;
+}
 if ($website_ui_data['WEBSITE_CACHING']==2)
 {
 	$is_no_cache=1;
@@ -191,7 +204,7 @@ if ($config['device']<>"")
 {
 	$block_hash="$config[device]|$block_hash";
 }
-if ($config['relative_post_dates']=="true")
+if ($config['is_clone_db'] != 'true' && $config['relative_post_dates'] == "true")
 {
 	$relative_post_date=0;
 	if ($_SESSION['user_id']>0 && $_SESSION['added_date']<>'')
@@ -576,40 +589,48 @@ function replace_runtime_params($page)
 	$hotlink_data = @unserialize(file_get_contents("$config[project_path]/admin/data/system/hotlink_info.dat"));
 	if (intval($hotlink_data['ENABLE_ANTI_HOTLINK'])==1 && intval($hotlink_data['ANTI_HOTLINK_TYPE']) == 1)
 	{
-		$lock_ips = explode(',', trim($_COOKIE['kt_ips']));
-		if (!in_array($_SERVER['REMOTE_ADDR'], $lock_ips))
-		{
-			$lock_ips[] = $_SERVER['REMOTE_ADDR'];
-		}
-
-		set_cookie("kt_ips", trim(implode(',', $lock_ips), ', '), time() + 86400);
-
-		$lock_ip = $_SERVER['REMOTE_ADDR'];
-		if (!is_array($_SESSION['lock_ips']) || !isset($_SESSION['lock_ips'][$_SERVER['REMOTE_ADDR']]))
-		{
-			$_SESSION['lock_ips'][$_SERVER['REMOTE_ADDR']] = 1;
-		}
-		$pos = strpos($page, '/get_file/');
+		$lock_ip = trim($_SERVER['REMOTE_ADDR']);
+		$pos = strpos($page, '?v-acctoken=');
 		if ($pos !== false)
 		{
 			$result = '';
 			$pos2 = 0;
 			while ($pos !== false)
 			{
-				$pos = strpos($page, '/', $pos + 10) + 1;
-				$length = strpos($page, '/', $pos + 1) - $pos;
+				$pos = strpos($page, '=', $pos) + 1;
+				$length = strspn($page, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', $pos);
 				$token = substr($page, $pos, $length);
-				if ($length == 32)
-				{
-					$token .= substr(md5($token . $config['cv'] . $lock_ip), 0, 10);
-				}
+				$token .= substr(md5($token . $config['cv'] . $lock_ip), 0, 16);
 
 				$result .= substr($page, $pos2, $pos - $pos2) . $token;
 				$pos2 = $pos + $length;
-				$pos = strpos($page, '/get_file/', $pos + 1);
+				$pos = strpos($page, '?v-acctoken=', $pos + 1);
 			}
-			$result .= substr($page, $pos2, strlen($page) - $pos2);
+			$result .= substr($page, $pos2);
 			$page = $result;
+		}
+
+		if (!is_array($_SESSION['lock_ips']) || !isset($_SESSION['lock_ips'][$lock_ip]))
+		{
+			$_SESSION['lock_ips'][$lock_ip] = 1;
+		}
+
+		$cookie_ips = [];
+		if (!empty($_COOKIE['kt_acctoken'] ?? ''))
+		{
+			$cookie_decoded = KvsUtilities::b64urldecode($_COOKIE['kt_acctoken']);
+			if (!empty($cookie_decoded))
+			{
+				foreach (explode(',', $cookie_decoded) as $cookie_ip)
+				{
+					$cookie_ips[] = $cookie_ip;
+				}
+			}
+		}
+		if (!in_array($lock_ip, $cookie_ips))
+		{
+			$cookie_ips[] = $lock_ip;
+			set_cookie('kt_acctoken', KvsUtilities::b64urlencode(trim(implode(',', $cookie_ips), ', ')), time() + 86400);
 		}
 	}
 
